@@ -14,7 +14,7 @@
       <template #item="{ element }">
         <div class="dnd-row" :class="rowClass(element)">
           <GripVertical class="drag-handle" :size="16" />
-          <span class="dnd-name" :title="element">{{ truncate(element, 36) }}</span>
+          <span class="dnd-name" :title="element">{{ element }}</span>
         </div>
       </template>
     </draggable>
@@ -26,7 +26,6 @@ import { ref, watch, onBeforeUnmount } from 'vue'
 import draggable from 'vuedraggable'
 import { GripVertical } from 'lucide-vue-next'
 import { useWails } from '../composables/useWails'
-import { truncate } from '../utils'
 import { useAppStore } from '../stores/app'
 
 const props = defineProps<{ anchorName: string }>()
@@ -125,6 +124,8 @@ function rowClass(name: string): string {
   text-shadow: var(--glow-primary);
 }
 .dnd-name {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
