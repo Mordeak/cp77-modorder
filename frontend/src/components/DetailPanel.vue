@@ -7,12 +7,12 @@
         <button
           type="button"
           class="stat-row stat-row--expandable"
-          :disabled="stat.count === 0"
-          :aria-expanded="stat.count > 0 ? isStatExpanded(stat.key) : undefined"
+          :disabled="stat.count === 0 && !isStatExpanded(stat.key)"
+          :aria-expanded="stat.count > 0 || isStatExpanded(stat.key) ? isStatExpanded(stat.key) : undefined"
           @click="toggleResourceStat(stat.key)"
         >
           <span class="stat-label">
-            <template v-if="stat.count > 0">
+            <template v-if="stat.count > 0 || isStatExpanded(stat.key)">
               <ChevronDown v-if="isStatExpanded(stat.key)" :size="12" />
               <ChevronRight v-else :size="12" />
             </template>
@@ -95,7 +95,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { ChevronDown, ChevronRight } from 'lucide-vue-next'
 import type { main } from '../../wailsjs/go/models'
 import { useWails } from '../composables/useWails'
@@ -150,16 +150,21 @@ const groupedConflicts = computed(() => {
 })
 
 watch(
-  () => props.mod.name,
-  () => {
-    expandedOpponents.value = new Set()
-    expandedResourceStats.value = new Set()
+  () => props.mod,
+  (mod, previous) => {
+    if (mod.name !== previous.name) {
+      expandedOpponents.value = new Set()
+      expandedResourceStats.value = new Set()
+    }
     modResources.value = null
     resourcesLoading.value = false
     resourcesError.value = ''
     resourceRequest++
+    if (expandedResourceStats.value.size > 0) void loadResources()
   }
 )
+
+onBeforeUnmount(() => { resourceRequest++ })
 
 function isStatExpanded(key: ResourceStatKey): boolean {
   return expandedResourceStats.value.has(key)
@@ -176,7 +181,10 @@ async function toggleResourceStat(key: ResourceStatKey) {
   next.add(key)
   expandedResourceStats.value = next
   if (modResources.value || resourcesLoading.value) return
+  await loadResources()
+}
 
+async function loadResources() {
   const request = ++resourceRequest
   const modName = props.mod.name
   resourcesLoading.value = true

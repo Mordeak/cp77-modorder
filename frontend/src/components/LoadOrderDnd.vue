@@ -1,6 +1,7 @@
 <template>
   <div class="dnd-wrap">
     <div v-if="loading" class="text-dim" style="padding: 8px">Loading…</div>
+    <div v-else-if="error" class="text-error" style="padding: 8px">{{ error }}</div>
     <draggable
       v-else
       v-model="localOrder"
@@ -21,31 +22,41 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, onMounted } from 'vue'
+import { ref, watch, onBeforeUnmount } from 'vue'
 import draggable from 'vuedraggable'
 import { GripVertical } from 'lucide-vue-next'
 import { useWails } from '../composables/useWails'
 import { truncate } from '../utils'
+import { useAppStore } from '../stores/app'
 
 const props = defineProps<{ anchorName: string }>()
 
 const wails = useWails()
+const store = useAppStore()
 const localOrder = ref<string[]>([])
 const loading = ref(true)
+const error = ref('')
 let draggedName: string | null = null
+let loadRequest = 0
 
 async function load() {
+  const request = ++loadRequest
+  const anchorName = props.anchorName
   loading.value = true
+  error.value = ''
   try {
-    const group = await wails.getConflictGroup(props.anchorName)
-    localOrder.value = group.mods
+    const group = await wails.getConflictGroup(anchorName)
+    if (request === loadRequest) localOrder.value = group.mods
+  } catch (e) {
+    if (request === loadRequest) error.value = String(e)
   } finally {
-    loading.value = false
+    if (request === loadRequest) loading.value = false
   }
 }
 
-onMounted(load)
-watch(() => props.anchorName, load)
+// Every scan/mutation replaces rows, even when the selected mod stays the same.
+watch(() => [props.anchorName, store.rows], load, { immediate: true })
+onBeforeUnmount(() => { loadRequest++ })
 
 function onDragStart(event: { oldIndex?: number }) {
   draggedName = event.oldIndex == null ? null : (localOrder.value[event.oldIndex] ?? null)
