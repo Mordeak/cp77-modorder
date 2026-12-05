@@ -21,6 +21,7 @@ export const useAppStore = defineStore('app', () => {
   const modStructure = ref<'default' | 'MO2'>('default')
   const mo2Dir = ref('')
   const mo2Profile = ref('')
+  const mo2OutputDir = ref('')
   const mo2Profiles = ref<string[]>([])
 
   // Computed
@@ -72,6 +73,7 @@ export const useAppStore = defineStore('app', () => {
     modStructure,
     mo2Dir,
     mo2Profile,
+    mo2OutputDir,
     mo2Profiles,
     rows,
     conflicts,

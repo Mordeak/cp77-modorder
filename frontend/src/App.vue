@@ -12,7 +12,7 @@
         @group="wails.groupConflicts()"
         @export-csv="wails.exportResourcesCSV()"
         @restore="store.showRestoreDialog = true"
-        @toggle-mo2="store.modStructure = store.modStructure === 'MO2' ? 'default' : 'MO2'"
+        @toggle-mo2="onToggleMO2"
       />
       <PathBar
         v-model="store.modDir"
@@ -23,10 +23,13 @@
         :mo2-dir="store.mo2Dir"
         :mo2-profile="store.mo2Profile"
         :mo2-profiles="store.mo2Profiles"
+        :mo2-output-dir="store.mo2OutputDir"
         @scan="onScan"
         @pick="onPick"
         @update:mo2-dir="store.mo2Dir = $event"
         @update:mo2-profile="store.mo2Profile = $event"
+        @update:mo2-output-dir="store.mo2OutputDir = $event"
+        @pick-output="onPickMO2Output"
         @pick-m-o2="onPickMO2"
         @scan-m-o2="onScanMO2"
         @load-profiles="wails.getMO2Profiles($event)"
@@ -127,6 +130,21 @@ async function onOpenFolder() {
     const dir = await wails.pickFolder()
     if (dir) await wails.runScan(dir)
   }
+}
+
+function onToggleMO2() {
+  store.modStructure = store.modStructure === 'MO2' ? 'default' : 'MO2'
+  store.scanResult = null
+  store.selectedIndex = -1
+  store.dirty = false
+}
+
+async function onPickMO2Output() {
+  // Picking an output folder must not replace the default-mode mods path.
+  const previous = store.modDir
+  const dir = await wails.pickFolder()
+  store.modDir = previous
+  if (dir) store.mo2OutputDir = dir
 }
 
 async function onRescan() {

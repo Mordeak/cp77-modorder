@@ -70,5 +70,6 @@ type ConfigDTO struct {
 	ModStructure string `json:"modStructure"` // "default" | "MO2"
 	MO2Dir       string `json:"mo2Dir"`
 	MO2Profile   string `json:"mo2Profile"`
+	MO2OutputDir string `json:"mo2OutputDir"`
 	BackupLimit  int    `json:"backupLimit"` // 0 = use default (20)
 }

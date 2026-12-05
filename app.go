@@ -73,6 +73,7 @@ func (a *App) GetConfig() ConfigDTO {
 		ModStructure: a.modStructure,
 		MO2Dir:       a.cfg.MO2Dir,
 		MO2Profile:   a.cfg.MO2Profile,
+		MO2OutputDir: a.cfg.MO2OutputDir,
 		BackupLimit:  a.cfg.BackupLimit,
 	}
 }
@@ -97,7 +98,7 @@ func (a *App) GetMO2Profiles(instanceDir string) ([]string, error) {
 
 // ScanMO2 reads the enabled mods from an MO2 profile, parses their archives, and
 // returns the full conflict result. The instance dir and profile are saved to config.
-func (a *App) ScanMO2(instanceDir, profile string) (ScanResultDTO, error) {
+func (a *App) ScanMO2(instanceDir, profile, outputDir string) (ScanResultDTO, error) {
 	instanceDir = strings.TrimSpace(instanceDir)
 	profile = strings.TrimSpace(profile)
 	if instanceDir == "" {
@@ -113,7 +114,7 @@ func (a *App) ScanMO2(instanceDir, profile string) (ScanResultDTO, error) {
 		return ScanResultDTO{}, fmt.Errorf("read MO2 profile modlist: %w", err)
 	}
 
-	// Collect enabled mod names in file order (MO2: bottom of list = highest priority).
+	// MO2 writes its profile list in reverse UI order: highest priority first.
 	var enabledFileOrder []string
 	for _, line := range strings.Split(string(data), "\n") {
 		line = strings.TrimSpace(line)
@@ -125,13 +126,11 @@ func (a *App) ScanMO2(instanceDir, profile string) (ScanResultDTO, error) {
 		return ScanResultDTO{}, fmt.Errorf("no enabled mods found in MO2 profile %q", profile)
 	}
 
-	// Reverse: MO2 bottom = highest priority → first in CP77 load order (first wins).
-	enabledMods := make([]string, len(enabledFileOrder))
-	for i, name := range enabledFileOrder {
-		enabledMods[len(enabledFileOrder)-1-i] = name
-	}
+	enabledMods := enabledFileOrder
 
-	runtime.EventsEmit(a.ctx, "scan:progress", fmt.Sprintf("Scanning MO2 profile %q — %d enabled mods…", profile, len(enabledMods)))
+	if a.ctx != nil {
+		runtime.EventsEmit(a.ctx, "scan:progress", fmt.Sprintf("Scanning MO2 profile %q — %d enabled mods…", profile, len(enabledMods)))
+	}
 
 	modsDir := filepath.Join(instanceDir, "mods")
 	archives, err := archive.ScanMO2(modsDir, enabledMods)
@@ -142,31 +141,67 @@ func (a *App) ScanMO2(instanceDir, profile string) (ScanResultDTO, error) {
 		return ScanResultDTO{}, fmt.Errorf("no .archive files found in enabled MO2 mods")
 	}
 
-	a.result = conflict.Detect(archives, a.cfg.Priorities)
+	outputDir = strings.TrimSpace(outputDir)
+	customOutputDir := outputDir
+	if outputDir == "" {
+		outputDir = filepath.Join(instanceDir, "overwrite", "archive", "pc", "mod")
+	}
+	outputDir, err = filepath.Abs(outputDir)
+	if err != nil {
+		return ScanResultDTO{}, fmt.Errorf("invalid MO2 output directory: %w", err)
+	}
+	profileDir, _ := filepath.Abs(filepath.Dir(profileModlist))
+	if strings.EqualFold(filepath.Clean(outputDir), filepath.Clean(profileDir)) {
+		return ScanResultDTO{}, fmt.Errorf("MO2 output must not be the profile directory; choose overwrite/archive/pc/mod instead")
+	}
+	order, err := a.readModlistOrder(outputDir)
+	if err != nil {
+		return ScanResultDTO{}, fmt.Errorf("read output modlist: %w", err)
+	}
+	// The game's existing archive order takes precedence over MO2 folder order.
+	positions := make(map[string]int, len(order))
+	for i, name := range order {
+		positions[strings.ToLower(name)] = i
+	}
+	sort.SliceStable(archives, func(i, j int) bool {
+		pi, listedI := positions[strings.ToLower(archives[i].Name)]
+		pj, listedJ := positions[strings.ToLower(archives[j].Name)]
+		if listedI && listedJ {
+			return pi < pj
+		}
+		return listedI && !listedJ
+	})
+	// Never let priorities from a different mode override this profile's order.
+	a.result = conflict.Detect(archives, nil)
 
 	a.pathMap = buildResourcePathMap(archives, a.result, modsDir)
 	a.resourcePathsLoaded = make(map[string]bool)
 
-	// Use the conflict-sorted order as the initial modlist order.
+	// Keep each real archive as an independently reorderable entry.
 	a.modlistOrder = make([]string, len(a.result.Mods))
 	for i, m := range a.result.Mods {
 		a.modlistOrder[i] = m.Name
 	}
 	a.modlistSet = make(map[string]bool, len(a.modlistOrder))
-	for _, n := range a.modlistOrder {
-		a.modlistSet[n] = true
+	for _, m := range a.result.Mods {
+		if _, listed := positions[strings.ToLower(m.Name)]; listed {
+			a.modlistSet[m.Name] = true
+		}
 	}
 
-	snap := make([]string, len(a.modlistOrder))
-	copy(snap, a.modlistOrder)
-	a.initialModlistOrder = snap
+	a.initialModlistOrder = append([]string(nil), order...)
 
-	a.modDir = modsDir
+	a.modDir = outputDir
+	a.modStructure = "MO2"
 	a.cfg.MO2Dir = instanceDir
 	a.cfg.MO2Profile = profile
+	// Keep the empty value for automatic defaults when changing instances.
+	a.cfg.MO2OutputDir = customOutputDir
 	_ = a.cfg.Save(a.cfgPath)
 
-	runtime.EventsEmit(a.ctx, "scan:progress", a.result.Summary())
+	if a.ctx != nil {
+		runtime.EventsEmit(a.ctx, "scan:progress", a.result.Summary())
+	}
 
 	return a.buildScanResult(), nil
 }
@@ -279,6 +314,7 @@ func (a *App) Scan(dir string) (ScanResultDTO, error) {
 
 	// Persist the directory.
 	a.modDir = dir
+	a.modStructure = "default"
 	a.cfg.ModDir = dir
 	_ = a.cfg.Save(a.cfgPath)
 
@@ -677,9 +713,7 @@ func (a *App) GetApplyPreview() (ApplyPreviewDTO, error) {
 // ListBackups returns backup filenames from modlist.old/, newest first.
 func (a *App) ListBackups() ([]string, error) {
 	var backupDir string
-	if a.modStructure == "MO2" && a.cfg.MO2Dir != "" && a.cfg.MO2Profile != "" {
-		backupDir = filepath.Join(a.cfg.MO2Dir, "profiles", a.cfg.MO2Profile, "modlist.old")
-	} else if a.modDir != "" {
+	if a.modDir != "" {
 		backupDir = filepath.Join(a.modDir, "modlist.old")
 	} else {
 		return []string{}, nil
@@ -730,29 +764,27 @@ func (a *App) RestoreBackup(filename string) (ScanResultDTO, error) {
 	for _, n := range order {
 		a.modlistSet[n] = true
 	}
+	if a.modStructure == "MO2" && a.result != nil {
+		a.setModlistOrder(a.completeModlistOrder())
+		a.initialModlistOrder = append([]string(nil), order...)
+	}
 
 	return a.buildScanResult(), nil
 }
 
 // WriteModlist writes the mod order to disk and returns the refreshed UI state.
-// In MO2 mode it rewrites the MO2 profile modlist.txt, reordering enabled entries
-// and preserving disabled mods and separators. In default mode it writes modlist.txt.
+// In MO2 mode the destination is the configured game-level output directory.
 func (a *App) WriteModlist() (ScanResultDTO, error) {
 	if a.result == nil {
 		return ScanResultDTO{}, fmt.Errorf("no scan results — run a scan first")
 	}
-	if a.modStructure == "MO2" {
-		if a.cfg.MO2Dir == "" || a.cfg.MO2Profile == "" {
-			return ScanResultDTO{}, fmt.Errorf("MO2 instance or profile not set — run a scan first")
-		}
-		if err := a.writeMO2Modlist(); err != nil {
-			return ScanResultDTO{}, err
-		}
-		a.acceptWrittenOrder()
-		return a.buildScanResult(), nil
-	}
 	if a.modDir == "" {
 		return ScanResultDTO{}, fmt.Errorf("no mod directory set")
+	}
+	if a.modStructure == "MO2" {
+		if err := os.MkdirAll(a.modDir, 0o755); err != nil {
+			return ScanResultDTO{}, fmt.Errorf("create MO2 output directory: %w", err)
+		}
 	}
 	if err := modlist.Write(a.modDir, a.modsInDisplayOrder(), ""); err != nil {
 		return ScanResultDTO{}, err
@@ -782,65 +814,6 @@ func (a *App) acceptWrittenOrder() {
 		a.cfg.ModlistSnapshot = append([]string(nil), names...)
 	}
 	_ = a.cfg.Save(a.cfgPath)
-}
-
-// writeMO2Modlist rewrites the MO2 profile modlist.txt, preserving disabled mods
-// and separators but replacing the enabled entries with the current result order
-// (reversed, since MO2 is bottom = highest priority).
-func (a *App) writeMO2Modlist() error {
-	profileDir := filepath.Join(a.cfg.MO2Dir, "profiles", a.cfg.MO2Profile)
-	dest := filepath.Join(profileDir, "modlist.txt")
-
-	data, err := os.ReadFile(dest)
-	if err != nil {
-		return fmt.Errorf("read MO2 profile modlist: %w", err)
-	}
-
-	// Backup into modlist.old/ inside the profile dir.
-	backupDir := filepath.Join(profileDir, "modlist.old")
-	if mkErr := os.MkdirAll(backupDir, 0o755); mkErr != nil {
-		return fmt.Errorf("create backup dir: %w", mkErr)
-	}
-	ts := time.Now().Format("2006-01-02_15-04-05")
-	if wErr := os.WriteFile(filepath.Join(backupDir, "modlist.txt."+ts), data, 0o644); wErr != nil {
-		return fmt.Errorf("backup MO2 modlist: %w", wErr)
-	}
-	_ = modlist.PruneBackups(backupDir, a.cfg.EffectiveBackupLimit())
-
-	// Parse lines, record the positions of enabled entries.
-	lines := strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
-	if len(lines) > 0 && lines[len(lines)-1] == "" {
-		lines = lines[:len(lines)-1]
-	}
-	var enabledIdx []int
-	for i, line := range lines {
-		if strings.HasPrefix(line, "+") {
-			enabledIdx = append(enabledIdx, i)
-		}
-	}
-
-	// Build new enabled order: current display order reversed (MO2 bottom = highest priority).
-	ordered := a.modsInDisplayOrder()
-	reversedNames := make([]string, len(ordered))
-	for i, m := range ordered {
-		reversedNames[len(ordered)-1-i] = m.Name
-	}
-
-	count := len(enabledIdx)
-	if len(reversedNames) < count {
-		count = len(reversedNames)
-	}
-	for i := 0; i < count; i++ {
-		lines[enabledIdx[i]] = "+" + reversedNames[i]
-	}
-
-	var sb strings.Builder
-	for _, line := range lines {
-		sb.WriteString(line)
-		sb.WriteByte('\n')
-	}
-
-	return os.WriteFile(dest, []byte(sb.String()), 0o644)
 }
 
 // modsInDisplayOrder returns mods in the order the UI shows them:
@@ -1467,6 +1440,11 @@ func (a *App) GroupConflicts() (ScanResultDTO, error) {
 	for _, n := range order {
 		if m, ok := modByName[n]; ok {
 			mods = append(mods, m)
+		}
+	}
+	if a.modStructure == "MO2" {
+		if err := os.MkdirAll(a.modDir, 0o755); err != nil {
+			return ScanResultDTO{}, fmt.Errorf("create MO2 output directory: %w", err)
 		}
 	}
 	if err := modlist.Write(a.modDir, mods, "re-order"); err != nil {

@@ -82,6 +82,28 @@ The `-H windowsgui` linker flag (set in `wails.json`) suppresses the console win
 5. Click **Group** to automatically consolidate conflicting mods together
 6. Click **Apply** to write `modlist.txt` — the game reads this on startup
 
+## MO2 mode (experimental)
+
+Enable MO2 mode, select the instance directory and profile, then click **Scan**.
+Each `.archive` from enabled mod folders is listed separately. When active mods
+provide the same archive filename, the highest-priority MO2 copy is used.
+
+**Output folder** is the directory receiving the game's `modlist.txt`, not the
+MO2 profile's activation list. Leave this field blank to use
+`<instance>/overwrite/archive/pc/mod`, or enter/browse to a custom directory
+(for example, when the overwrite folder has been renamed). The default output
+directory is created on Apply. Scan again after changing the output path.
+
+Apply, Group and Restore operate on this game-level output. The MO2 profile's
+`modlist.txt` is only read and is never rewritten. Backups are stored in
+`modlist.old` alongside the generated game-level file. Subsequent scans reuse
+the archive order saved in the selected output directory.
+
+The instance's `mods` and `profiles` directories currently retain their standard
+names. A custom output directory must be exposed by MO2 as `archive/pc/mod` in
+the game's virtual filesystem; selecting an arbitrary folder alone does not
+make MO2 load its contents.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).

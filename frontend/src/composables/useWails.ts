@@ -17,6 +17,7 @@ export function useWails() {
     store.modStructure = (cfg.modStructure as 'default' | 'MO2') || 'default'
     store.mo2Dir = cfg.mo2Dir ?? ''
     store.mo2Profile = cfg.mo2Profile ?? ''
+    store.mo2OutputDir = cfg.mo2OutputDir ?? ''
   }
 
   async function pickFolder(): Promise<string> {
@@ -145,8 +146,11 @@ export function useWails() {
   async function scanMO2(instanceDir: string, profile: string) {
     store.scanning = true
     store.scanError = ''
+    // A failed scan must not leave Apply targeting an earlier instance/output.
+    store.scanResult = null
+    store.selectedIndex = -1
     try {
-      const result = await App.ScanMO2(instanceDir, profile)
+      const result = await App.ScanMO2(instanceDir, profile, store.mo2OutputDir)
       store.mo2Dir = instanceDir
       store.mo2Profile = profile
       store.setScanResult(result)
