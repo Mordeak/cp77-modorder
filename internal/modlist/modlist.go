@@ -12,7 +12,7 @@ import (
 	"github.com/Mordeak/cp77-modorder-gui/internal/conflict"
 )
 
-// Write writes modlist.txt to dir, one archive name per line in load order.
+// Write writes modlist.txt to dir, one archive name per CRLF-terminated line.
 // The first entry loads first and wins all conflicts.
 // Any existing modlist.txt is backed up into a modlist.old subfolder before overwriting.
 // tag is appended to the backup filename when non-empty (e.g. "re-order").
@@ -38,7 +38,7 @@ func Write(dir string, mods []*conflict.ModInfo, tag string) error {
 	var sb strings.Builder
 	for _, m := range mods {
 		sb.WriteString(m.Name)
-		sb.WriteByte('\n')
+		sb.WriteString("\r\n")
 	}
 
 	if err := os.WriteFile(dest, []byte(sb.String()), 0o644); err != nil {
@@ -46,6 +46,17 @@ func Write(dir string, mods []*conflict.ModInfo, tag string) error {
 	}
 
 	return nil
+}
+
+// NormalizeLineEndings converts legacy backups to CRLF without changing their
+// entries. Nonempty files always end with a complete CRLF line terminator.
+func NormalizeLineEndings(data []byte) []byte {
+	text := strings.ReplaceAll(string(data), "\r\n", "\n")
+	text = strings.ReplaceAll(text, "\r", "\n")
+	if text != "" && !strings.HasSuffix(text, "\n") {
+		text += "\n"
+	}
+	return []byte(strings.ReplaceAll(text, "\n", "\r\n"))
 }
 
 // PruneBackups removes the oldest backup files from backupDir so that at most

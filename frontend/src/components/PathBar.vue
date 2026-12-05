@@ -22,6 +22,19 @@
       <button class="primary" @click="$emit('scanMO2')" :disabled="scanning || !mo2Dir || !mo2Profile">
         {{ scanning ? 'Scanning…' : 'Scan' }}
       </button>
+      <div class="output-row">
+        <label for="mo2-output">Output folder</label>
+        <input
+          id="mo2-output"
+          type="text"
+          :value="mo2OutputDir"
+          @input="$emit('update:mo2OutputDir', ($event.target as HTMLInputElement).value)"
+          :placeholder="`${mo2Dir || '<MO2 instance>'}/overwrite/archive/pc/mod`"
+          title="Folder receiving the game's modlist.txt. Leave blank for the default. Scan again after changing it."
+        />
+        <button class="browse-btn" @click="$emit('pickOutput')" title="Browse output folder…"><FolderOpen :size="14" /></button>
+        <span class="text-dim">Scan again after changing output. Default: overwrite/archive/pc/mod.</span>
+      </div>
     </template>
 
     <!-- Default mode -->
@@ -56,6 +69,7 @@ defineProps<{
   mo2Dir: string
   mo2Profile: string
   mo2Profiles: string[]
+  mo2OutputDir: string
 }>()
 defineEmits<{
   'update:modelValue': [v: string]
@@ -65,6 +79,8 @@ defineEmits<{
   'update:mo2Profile': [v: string]
   pickMO2: []
   scanMO2: []
+  'update:mo2OutputDir': [v: string]
+  pickOutput: []
   loadProfiles: [instanceDir: string]
 }>()
 </script>
@@ -72,11 +88,19 @@ defineEmits<{
 <style scoped>
 .pathbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   padding: 5px 8px;
   background: #0d0d0d;
   border-bottom: 1px solid var(--cp-border);
+}
+.output-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-basis: 100%;
+  font-size: 11px;
 }
 .pathbar input {
   flex: 1;

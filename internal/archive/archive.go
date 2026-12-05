@@ -105,16 +105,15 @@ func parseAll(paths []string) []*Archive {
 	return archives
 }
 
-// ScanMO2 scans an MO2 instance mods directory. For each name in enabledMods it
-// walks the corresponding subfolder recursively for .archive files and merges them
-// into a single logical Archive (union of hashes) named after the mod folder.
+// ScanMO2 returns individual archives from enabled mod folders, in priority order.
+// If multiple mods supply the same archive filename, the first enabled mod wins.
 // Mod folders are processed concurrently (up to runtime.NumCPU() at a time).
 // Non-fatal parse errors are logged to stderr and skipped.
 // Results preserve the order of enabledMods.
 func ScanMO2(modsDir string, enabledMods []string) ([]*Archive, error) {
 	type indexed struct {
-		idx int
-		a   *Archive
+		idx      int
+		archives []*Archive
 	}
 
 	out := make(chan indexed, len(enabledMods))
@@ -131,7 +130,6 @@ func ScanMO2(modsDir string, enabledMods []string) ([]*Archive, error) {
 
 			modPath := filepath.Join(modsDir, modName)
 			var found []*Archive
-			var hasXL bool
 			_ = filepath.WalkDir(modPath, func(path string, d os.DirEntry, err error) error {
 				if err != nil {
 					return nil // skip unreadable entries
@@ -140,14 +138,13 @@ func ScanMO2(modsDir string, enabledMods []string) ([]*Archive, error) {
 					return nil
 				}
 				switch strings.ToLower(filepath.Ext(d.Name())) {
-				case ".xl":
-					hasXL = true
 				case ".archive":
 					a, parseErr := parse(path)
 					if parseErr != nil {
 						fmt.Fprintf(os.Stderr, "archive: MO2 skip %s: %v\n", path, parseErr)
 						return nil
 					}
+					a.HasXL = fileExists(strings.TrimSuffix(path, filepath.Ext(path)) + ".xl")
 					found = append(found, a)
 				}
 				return nil
@@ -155,9 +152,7 @@ func ScanMO2(modsDir string, enabledMods []string) ([]*Archive, error) {
 			if len(found) == 0 {
 				return
 			}
-			merged := mergeArchives(modName, found)
-			merged.HasXL = hasXL
-			out <- indexed{i, merged}
+			out <- indexed{i, found}
 		}()
 	}
 
@@ -172,40 +167,19 @@ func ScanMO2(modsDir string, enabledMods []string) ([]*Archive, error) {
 	}
 	sort.Slice(results, func(i, j int) bool { return results[i].idx < results[j].idx })
 
-	archives := make([]*Archive, len(results))
-	for i, r := range results {
-		archives[i] = r.a
+	var archives []*Archive
+	seen := make(map[string]bool)
+	for _, r := range results {
+		for _, a := range r.archives {
+			key := strings.ToLower(a.Name)
+			if !seen[key] {
+				seen[key] = true
+				archives = append(archives, a)
+			}
+		}
 	}
 
 	return archives, nil
-}
-
-// mergeArchives combines multiple archives from the same MO2 mod folder into one
-// Archive. Name is the MO2 mod folder name; FileHashes and FilePaths are the union
-// of all constituent archives.
-func mergeArchives(name string, archives []*Archive) *Archive {
-	seen := make(map[uint64]bool)
-	merged := &Archive{
-		Name:      name,
-		Path:      archives[0].Path,
-		FilePaths: make(map[uint64]string),
-	}
-	for _, a := range archives {
-		for _, h := range a.FileHashes {
-			if !seen[h] {
-				seen[h] = true
-				merged.FileHashes = append(merged.FileHashes, h)
-			}
-		}
-		for k, v := range a.FilePaths {
-			merged.FilePaths[k] = v
-		}
-	}
-	if len(merged.FilePaths) == 0 {
-		merged.FilePaths = nil
-	}
-
-	return merged
 }
 
 // parse reads the RED4 index from a single .archive file.

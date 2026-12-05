@@ -12,6 +12,7 @@ type Config struct {
 	ModDir          string         `json:"mod_dir"`
 	MO2Dir          string         `json:"mo2_dir"`           // MO2 instance root directory
 	MO2Profile      string         `json:"mo2_profile"`       // last-used MO2 profile name
+	MO2OutputDir    string         `json:"mo2_output_dir"`    // empty = instance/overwrite/archive/pc/mod
 	Priorities      map[string]int `json:"priorities"`        // archive name → priority (1-99, 0 = unset)
 	ArchiveStateDir string         `json:"archive_state_dir"` // folder owning the archive state below
 	KnownArchives   []string       `json:"known_archives"`    // archives acknowledged by the last Apply
