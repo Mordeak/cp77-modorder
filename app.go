@@ -750,7 +750,7 @@ func (a *App) RestoreBackup(filename string) (ScanResultDTO, error) {
 		return ScanResultDTO{}, fmt.Errorf("read backup: %w", err)
 	}
 
-	if err := os.WriteFile(filepath.Join(a.modDir, "modlist.txt"), data, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(a.modDir, "modlist.txt"), modlist.NormalizeLineEndings(data), 0o644); err != nil {
 		return ScanResultDTO{}, fmt.Errorf("write modlist.txt: %w", err)
 	}
 
